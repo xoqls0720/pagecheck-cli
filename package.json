@@ -1,0 +1,12 @@
+{
+  "name": "pagecheck-cli",
+  "version": "1.0.0",
+  "description": "Zero-dependency CLI that checks a web page for SEO, social preview, security header, speed and accessibility basics, and tells you how to fix each problem.",
+  "type": "module",
+  "bin": { "pagecheck": "cli.js" },
+  "exports": "./src/analyze.js",
+  "scripts": { "test": "node test.mjs" },
+  "engines": { "node": ">=18" },
+  "keywords": ["seo", "audit", "accessibility", "security-headers", "open-graph", "cli", "website-checker"],
+  "license": "MIT"
+}

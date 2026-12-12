@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { analyze } from './src/analyze.js';
+const good = '<!doctype html><html lang="en"><head><title>Acme Bakery — custom cakes</title><meta name="description" content="Custom cakes baked to order in Seoul, with same-day pickup and nationwide delivery."><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="canonical" href="https://a.io/"><link rel="icon" href="/f.png"><meta property="og:title" content="a"><meta property="og:description" content="b"><meta property="og:image" content="https://a.io/o.png"><meta name="twitter:card" content="summary"><script type="application/ld+json">{}</script></head><body><h1>Cakes</h1><img src="a.png" alt="cake" width="1" height="1"></body></html>';
+const headers = { 'strict-transport-security': 'max-age=1', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'self'; frame-ancestors 'none'", 'cache-control': 'max-age=60' };
+const g = analyze({ url: 'https://a.io/', ms: 200, headers, html: good, robots: 'Sitemap: https://a.io/sitemap.xml', sitemap: true, lang: 'en' });
+assert.equal(g.score, 100); assert.equal(g.bad + g.warn, 0);
+const b = analyze({ url: 'http://b.io/', ms: 3000, headers: {}, html: '<html><body><img src=x.png></body></html>', robots: false, sitemap: false, lang: 'en' });
+assert.ok(b.score < 40); assert.ok(b.items.some((i) => i.title === 'Not served over HTTPS'));
+assert.equal(analyze({ url: 'https://c.io/', headers, html: good.replace('<h1>', '<meta name="robots" content="noindex"><h1>'), lang: 'en' }).bad, 1);
+assert.ok(analyze({ url: 'https://c.io/', headers, html: good, lang: 'ko' }).items[0].cat.match(/[가-힣]/));
+console.log('4 tests passed');
