@@ -86,5 +86,11 @@ export function analyze({ url = '', finalUrl = '', status = 200, ms = 0, bytes =
   if (status >= 400) add('bad', SEO, [`서버가 ${status} 오류를 돌려줬습니다`, `Server returned HTTP ${status}`], ['주소가 맞는지, 로봇 접속을 막고 있지 않은지 확인하세요.', 'Check the URL and whether bots are being blocked.']);
   const bad = items.filter((x) => x.level === 'bad').length, warn = items.filter((x) => x.level === 'warn').length, ok = items.filter((x) => x.level === 'ok').length;
   const order = { bad: 0, warn: 1, ok: 2 }; items.sort((a, b) => order[a.level] - order[b.level]);
-  return { score: Math.max(0, Math.min(100, 100 - bad * 9 - warn * 3)), bad, warn, ok, title, items };
+  return { score: Math.max(0, Math.min(100, 100 - bad * 9 - warn * 3)), bad, warn, ok, title, desc: desc || '', items };
+}
+// 여러 페이지 비교(Pro 정밀 검사용). 입력: [{ url, title, desc }]. 제목·설명이 서로 같은 페이지 묶음을 돌려준다.
+export function crossPage(pages = []) {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const group = (key) => { const m = new Map(); for (const p of pages) { const k = norm(p[key]); if (!k) continue; if (!m.has(k)) m.set(k, { text: String(p[key]).replace(/\s+/g, ' ').trim(), urls: [] }); const g = m.get(k); if (!g.urls.includes(p.url)) g.urls.push(p.url); } return [...m.values()].filter((g) => g.urls.length >= 2).sort((a, b) => b.urls.length - a.urls.length); };
+  return { dupTitle: group('title'), dupDesc: group('desc') };
 }
