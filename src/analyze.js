@@ -94,3 +94,23 @@ export function crossPage(pages = []) {
   const group = (key) => { const m = new Map(); for (const p of pages) { const k = norm(p[key]); if (!k) continue; if (!m.has(k)) m.set(k, { text: String(p[key]).replace(/\s+/g, ' ').trim(), urls: [] }); const g = m.get(k); if (!g.urls.includes(p.url)) g.urls.push(p.url); } return [...m.values()].filter((g) => g.urls.length >= 2).sort((a, b) => b.urls.length - a.urls.length); };
   return { dupTitle: group('title'), dupDesc: group('desc') };
 }
+// 사이트맵 점검(Pro 정밀 검사용). 입력: sitemap.xml 글, 사이트 origin, 오늘 날짜(YYYY-MM-DD). 기준: sitemaps.org 규약(파일 하나에 주소 5만 개 이하, 주소는 사이트맵과 같은 호스트).
+export function sitemapCheck({ xml = '', origin = '', today = '' } = {}) {
+  const s = String(xml || ''), index = /<sitemapindex\b/i.test(s);
+  const blocks = [...s.matchAll(index ? /<sitemap\b[^>]*>([\s\S]*?)<\/sitemap>/gi : /<url\b[^>]*>([\s\S]*?)<\/url>/gi)].map((m) => m[1]);
+  const pick = (b, n) => { const m = (n === 'loc' ? /<loc>\s*([^<]*?)\s*<\/loc>/i : /<lastmod>\s*([^<]*?)\s*<\/lastmod>/i).exec(b); return m ? m[1].replace(/&amp;/g, '&') : ''; };
+  const rows = blocks.map((b) => ({ loc: pick(b, 'loc'), lastmod: pick(b, 'lastmod') })).filter((r) => r.loc);
+  const seen = new Set(), dup = [], offHost = [], http = [], badDate = [], future = [];
+  let noLastmod = 0;
+  for (const r of rows) {
+    if (seen.has(r.loc)) { if (!dup.includes(r.loc)) dup.push(r.loc); } else seen.add(r.loc);
+    let u = null; try { u = new URL(r.loc); } catch { u = null; }
+    if (!u || (origin && u.host !== new URL(origin).host)) offHost.push(r.loc);
+    else if (origin && origin.startsWith('https:') && u.protocol === 'http:') http.push(r.loc);
+    if (!r.lastmod) noLastmod++;
+    else if (!/^\d{4}(-\d{2}(-\d{2}(T[\d:.]+(Z|[+-]\d{2}:\d{2})?)?)?)?$/.test(r.lastmod)) badDate.push(r.loc);
+    else if (today && r.lastmod.length >= 10 && r.lastmod.slice(0, 10) > today) future.push(r.loc);
+  }
+  const cut = (a) => a.slice(0, 10);
+  return { index, count: rows.length, tooMany: rows.length > 50000, noLastmod, dup: cut(dup), dupN: dup.length, offHost: cut(offHost), offHostN: offHost.length, http: cut(http), httpN: http.length, badDate: cut(badDate), badDateN: badDate.length, future: cut(future), futureN: future.length, problems: dup.length + offHost.length + http.length + badDate.length + future.length + (rows.length > 50000 ? 1 : 0) + (rows.length === 0 ? 1 : 0) };
+}
