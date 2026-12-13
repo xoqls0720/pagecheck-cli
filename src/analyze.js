@@ -114,3 +114,39 @@ export function sitemapCheck({ xml = '', origin = '', today = '' } = {}) {
   const cut = (a) => a.slice(0, 10);
   return { index, count: rows.length, tooMany: rows.length > 50000, noLastmod, dup: cut(dup), dupN: dup.length, offHost: cut(offHost), offHostN: offHost.length, http: cut(http), httpN: http.length, badDate: cut(badDate), badDateN: badDate.length, future: cut(future), futureN: future.length, problems: dup.length + offHost.length + http.length + badDate.length + future.length + (rows.length > 50000 ? 1 : 0) + (rows.length === 0 ? 1 : 0) };
 }
+// robots.txt 해석(Pro 정밀 검사용). 기준: RFC 9309 와 구글 robots.txt 해석 문서 — 로봇 이름에 맞는 묶음만 따르고(없으면 *), 경로가 가장 길게 맞는 규칙이 이기며, 길이가 같으면 허용(allow)이 이긴다.
+export function robotsAllowed(txt, path, ua = 'googlebot') {
+  const groups = []; let cur = null, lastUA = false;
+  for (const raw of String(txt || '').split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, '').trim(), i = line.indexOf(':'); if (i < 1) continue;
+    const k = line.slice(0, i).trim().toLowerCase(), v = line.slice(i + 1).trim();
+    if (k === 'user-agent') { if (!lastUA || !cur) { cur = { agents: [], rules: [] }; groups.push(cur); } cur.agents.push(v.toLowerCase()); lastUA = true; }
+    else if ((k === 'allow' || k === 'disallow') && cur) { lastUA = false; if (v) cur.rules.push({ allow: k === 'allow', path: v }); }
+  }
+  let mine = groups.filter((g) => g.agents.includes(String(ua).toLowerCase())); if (!mine.length) mine = groups.filter((g) => g.agents.includes('*'));
+  const re = (p) => new RegExp('^' + p.replace(/\$$/, '').split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + (p.endsWith('$') ? '$' : ''));
+  let best = null;
+  for (const g of mine) for (const r of g.rules) { let ok = false; try { ok = re(r.path).test(path); } catch { ok = false; } if (ok && (!best || r.path.length > best.path.length || (r.path.length === best.path.length && r.allow && !best.allow))) best = r; }
+  return { allowed: !best || best.allow, rule: best ? (best.allow ? 'Allow: ' : 'Disallow: ') + best.path : '' };
+}
+// 색인 막힘 점검(Pro 정밀 검사용). 입력: pages [{ url(실제로 열린 주소), requested(사이트맵에 적힌 주소, 있을 때만), headers, html }], robots(robots.txt 글).
+// 페이지마다 검색에 안 잡히게 만드는 설정을 찾는다: robots 메타 noindex, X-Robots-Tag noindex, robots.txt 차단, 대표 주소(canonical)가 다른 주소, 사이트맵 주소가 다른 주소로 넘어감.
+export function indexability({ pages = [], robots = '', ua = 'googlebot' } = {}) {
+  const attr = (tag, n) => { const m = new RegExp('\\b' + n + '\\s*=\\s*(?:"([^"]*)"|\'([^\']*)\'|([^\\s>]+))', 'i').exec(tag); return m ? (m[1] ?? m[2] ?? m[3] ?? '') : ''; };
+  const clean = (u) => String(u || '').split('#')[0];
+  const blocked = []; let checked = 0;
+  for (const p of pages) {
+    let u = null; try { u = new URL(p.url); } catch { continue; }
+    checked++;
+    const why = [], html = String(p.html || '').replace(/<!--[\s\S]*?-->/g, ''), H = {};
+    for (const [k, v] of Object.entries(p.headers || {})) H[k.toLowerCase()] = String(v);
+    for (const tag of html.match(/<meta\b[^>]*>/gi) || []) { const n = attr(tag, 'name').toLowerCase(); if ((n === 'robots' || n === ua) && /\b(noindex|none)\b/i.test(attr(tag, 'content'))) { why.push({ code: 'noindex_meta', detail: attr(tag, 'content') }); break; } }
+    const xr = H['x-robots-tag'] || '', bot = /^\s*([a-z0-9_-]+)\s*:/i.exec(xr);
+    if (/\b(noindex|none)\b/i.test(xr) && (!bot || bot[1].toLowerCase() === ua || bot[1].toLowerCase() === 'unavailable_after')) why.push({ code: 'noindex_header', detail: xr.slice(0, 120) });
+    if (robots) { const r = robotsAllowed(robots, u.pathname + u.search, ua); if (!r.allowed) why.push({ code: 'robots', detail: r.rule }); }
+    for (const tag of html.match(/<link\b[^>]*>/gi) || []) { if (!/\bcanonical\b/i.test(attr(tag, 'rel'))) continue; let c = ''; try { c = clean(new URL(attr(tag, 'href'), p.url).href); } catch { c = ''; } if (c && c !== clean(u.href)) why.push({ code: 'canonical', detail: c }); break; }
+    if (p.requested && clean(p.requested) !== clean(u.href)) why.push({ code: 'redirect', detail: clean(p.requested) });
+    if (why.length) blocked.push({ url: clean(u.href), level: why.some((w) => w.code !== 'canonical' && w.code !== 'redirect') ? 'bad' : 'warn', why });
+  }
+  return { checked, n: blocked.length, blocked: blocked.sort((a, b) => (a.level === b.level ? 0 : a.level === 'bad' ? -1 : 1)) };
+}

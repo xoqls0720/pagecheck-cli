@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { analyze, sitemapCheck } from './src/analyze.js';
+import { analyze, sitemapCheck, robotsAllowed, indexability } from './src/analyze.js';
 const good = '<!doctype html><html lang="en"><head><title>Acme Bakery — custom cakes</title><meta name="description" content="Custom cakes baked to order in Seoul, with same-day pickup and nationwide delivery."><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="canonical" href="https://a.io/"><link rel="icon" href="/f.png"><meta property="og:title" content="a"><meta property="og:description" content="b"><meta property="og:image" content="https://a.io/o.png"><meta name="twitter:card" content="summary"><script type="application/ld+json">{}</script></head><body><h1>Cakes</h1><img src="a.png" alt="cake" width="1" height="1"></body></html>';
 const headers = { 'strict-transport-security': 'max-age=1', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'self'; frame-ancestors 'none'", 'cache-control': 'max-age=60' };
 const g = analyze({ url: 'https://a.io/', ms: 200, headers, html: good, robots: 'Sitemap: https://a.io/sitemap.xml', sitemap: true, lang: 'en' });
@@ -10,4 +10,8 @@ assert.equal(analyze({ url: 'https://c.io/', headers, html: good.replace('<h1>',
 assert.ok(analyze({ url: 'https://c.io/', headers, html: good, lang: 'ko' }).items[0].cat.match(/[가-힣]/));
 const sm = sitemapCheck({ xml: '<urlset><url><loc>https://a.io/</loc><lastmod>2026-12-01</lastmod></url><url><loc>https://a.io/</loc></url><url><loc>https://b.io/x</loc><lastmod>2026/12/01</lastmod></url></urlset>', origin: 'https://a.io', today: '2026-12-13' });
 assert.deepEqual([sm.count, sm.noLastmod, sm.dup, sm.offHost, sm.badDate, sm.problems], [3, 1, ['https://a.io/'], ['https://b.io/x'], ['https://b.io/x'], 3]);
-console.log('5 tests passed');
+const rb = ['User-agent: *', 'Disallow: /admin', 'Allow: /admin/public', 'Disallow: /*.pdf$', '', 'User-agent: Googlebot', 'Disallow: /private/'].join(String.fromCharCode(10));
+assert.deepEqual([robotsAllowed(rb, '/admin/x', 'otherbot').allowed, robotsAllowed(rb, '/admin/public/a', 'otherbot').allowed, robotsAllowed(rb, '/a.pdf', 'otherbot').allowed, robotsAllowed(rb, '/admin/x').allowed, robotsAllowed(rb, '/private/a').allowed], [false, true, false, true, false]);
+const ix = indexability({ robots: rb, pages: [{ url: 'https://a.io/', html: '<link rel="canonical" href="https://a.io/">' }, { url: 'https://a.io/n', html: '<meta name="robots" content="noindex">' }, { url: 'https://a.io/h', headers: { 'X-Robots-Tag': 'noindex' }, html: '' }, { url: 'https://a.io/private/a', html: '' }, { url: 'https://a.io/c?x=1', html: '<link rel="canonical" href="/c">' }, { url: 'https://a.io/new', requested: 'https://a.io/old', html: '' }] });
+assert.deepEqual([ix.checked, ix.n, ix.blocked.map((b) => b.why[0].code)], [6, 5, ['noindex_meta', 'noindex_header', 'robots', 'canonical', 'redirect']]);
+console.log('7 tests passed');
